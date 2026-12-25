@@ -1,3 +1,4 @@
+# SO-100 dual acquisition extension: route so100_jwj to Feetech torque, preset and manual calibration.
 """Contains logic to instantiate a robot, read information from its motors and cameras,
 and send orders to its motors.
 """
@@ -219,6 +220,9 @@ class ManipulatorRobot:
                 "ManipulatorRobot doesn't have any device to connect. See example of usage in docstring of the class."
             )
 
+        if self.robot_type == "so100_jwj":
+            self.config.validate_cameras()
+
         # Connect the arms
         for name in self.follower_arms:
             print(f"Connecting {name} follower arm.")
@@ -229,7 +233,7 @@ class ManipulatorRobot:
 
         if self.robot_type in ["koch", "koch_bimanual", "aloha"]:
             from lerobot.common.robot_devices.motors.dynamixel import TorqueMode
-        elif self.robot_type in ["so100", "moss", "lekiwi"]:
+        elif self.robot_type in ["so100", "moss", "lekiwi", "so100_jwj"]:
             from lerobot.common.robot_devices.motors.feetech import TorqueMode
 
         # We assume that at connection time, arms are in a rest position, and torque can
@@ -246,7 +250,7 @@ class ManipulatorRobot:
             self.set_koch_robot_preset()
         elif self.robot_type == "aloha":
             self.set_aloha_robot_preset()
-        elif self.robot_type in ["so100", "moss", "lekiwi"]:
+        elif self.robot_type in ["so100", "moss", "lekiwi", "so100_jwj"]:
             self.set_so100_robot_preset()
 
         # Enable torque on all motors of the follower arms
@@ -299,12 +303,13 @@ class ManipulatorRobot:
 
                     calibration = run_arm_calibration(arm, self.robot_type, name, arm_type)
 
-                elif self.robot_type in ["so100", "moss", "lekiwi"]:
+                elif self.robot_type in ["so100", "moss", "lekiwi", "so100_jwj"]:
                     from lerobot.common.robot_devices.robots.feetech_calibration import (
                         run_arm_manual_calibration,
                     )
 
-                    calibration = run_arm_manual_calibration(arm, self.robot_type, name, arm_type)
+                    model = "so100" if self.robot_type == "so100_jwj" else self.robot_type
+                    calibration = run_arm_manual_calibration(arm, model, name, arm_type)
 
                 print(f"Calibration is done! Saving calibration file '{arm_calib_path}'")
                 arm_calib_path.parent.mkdir(parents=True, exist_ok=True)

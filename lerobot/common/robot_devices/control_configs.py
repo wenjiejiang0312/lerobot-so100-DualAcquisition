@@ -1,3 +1,4 @@
+# SO-100 dual acquisition extension: keep recordings local by default; upload only by explicit opt-in.
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,7 +62,7 @@ class RecordControlConfig(ControlConfig):
     # Encode frames in the dataset into video
     video: bool = True
     # Upload dataset to Hugging Face hub.
-    push_to_hub: bool = True
+    push_to_hub: bool = False
     # Upload on private repository on the Hugging Face hub.
     private: bool = False
     # Add tags to your dataset on the hub.

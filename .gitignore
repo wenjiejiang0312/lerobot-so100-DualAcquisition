@@ -157,3 +157,12 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
+
+# Private hardware and recordings
+.cache/
+outputs/
+.env*
+*.parquet
+*.mp4
+*.safetensors
+*.pth

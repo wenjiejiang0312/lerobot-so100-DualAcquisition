@@ -1,3 +1,4 @@
+# SO-100 dual acquisition extension: default to libx264 for local recordings.
 #!/usr/bin/env python
 
 # Copyright 2024 The HuggingFace Inc. team. All rights reserved.
@@ -131,7 +132,7 @@ def encode_video_frames(
     imgs_dir: Path | str,
     video_path: Path | str,
     fps: int,
-    vcodec: str = "libsvtav1",
+    vcodec: str = "libx264",
     pix_fmt: str = "yuv420p",
     g: int | None = 2,
     crf: int | None = 30,

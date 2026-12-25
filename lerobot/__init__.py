@@ -1,3 +1,4 @@
+# SO-100 dual acquisition extension: list so100_jwj in available_robots.
 #!/usr/bin/env python
 
 # Copyright 2024 The HuggingFace Inc. team. All rights reserved.
@@ -181,6 +182,7 @@ available_robots = [
     "koch_bimanual",
     "aloha",
     "so100",
+    "so100_jwj",
     "moss",
 ]
 

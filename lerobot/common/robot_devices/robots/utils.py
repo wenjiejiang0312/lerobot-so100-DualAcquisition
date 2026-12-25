@@ -1,3 +1,4 @@
+# SO-100 dual acquisition extension: support the Python factory as well as CLI registration.
 from typing import Protocol
 
 from lerobot.common.robot_devices.robots.configs import (
@@ -8,6 +9,7 @@ from lerobot.common.robot_devices.robots.configs import (
     ManipulatorRobotConfig,
     MossRobotConfig,
     RobotConfig,
+    So100BimanualRobotConfig,
     So100RobotConfig,
     StretchRobotConfig,
 )
@@ -44,6 +46,8 @@ def make_robot_config(robot_type: str, **kwargs) -> RobotConfig:
         return MossRobotConfig(**kwargs)
     elif robot_type == "so100":
         return So100RobotConfig(**kwargs)
+    elif robot_type == "so100_jwj":
+        return So100BimanualRobotConfig(**kwargs)
     elif robot_type == "stretch":
         return StretchRobotConfig(**kwargs)
     elif robot_type == "lekiwi":

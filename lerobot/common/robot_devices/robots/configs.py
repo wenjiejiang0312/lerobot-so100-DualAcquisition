@@ -1,4 +1,6 @@
+# SO-100 dual acquisition extension: add so100_jwj without replacing the upstream single-arm class.
 import abc
+import os
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -597,3 +599,71 @@ class LeKiwiRobotConfig(RobotConfig):
     )
 
     mock: bool = False
+
+
+def _so100_bus(role: str, port: str) -> FeetechMotorsBusConfig:
+    return FeetechMotorsBusConfig(
+        port=os.environ.get("SO100_" + role, port),
+        motors={
+            "shoulder_pan": [1, "sts3215"],
+            "shoulder_lift": [2, "sts3215"],
+            "elbow_flex": [3, "sts3215"],
+            "wrist_flex": [4, "sts3215"],
+            "wrist_roll": [5, "sts3215"],
+            "gripper": [6, "sts3215"],
+        },
+    )
+
+
+def _so100_views() -> dict[str, CameraConfig]:
+    # Serial numbers are local to each setup. Keep the view keys stable for checkpoints.
+    return {
+        name: IntelRealSenseCameraConfig(
+            serial_number=int(os.environ.get(env) or 0), fps=30, width=640, height=480, use_depth=False
+        )
+        for name, env in (("D435i", "SO100_D435I_SERIAL"), ("D455", "SO100_D455_SERIAL"))
+    }
+
+
+@RobotConfig.register_subclass("so100_jwj")
+@dataclass
+class So100BimanualRobotConfig(ManipulatorRobotConfig):
+    """Two independent leader/follower pairs. Insertion order defines the data layout."""
+
+    calibration_dir: str = ".cache/calibration/so100_jwj"
+    leader_arms: dict[str, MotorsBusConfig] = field(
+        default_factory=lambda: {
+            "left": _so100_bus("LEFT_LEADER", "/dev/ttyACM0"),
+            "right": _so100_bus("RIGHT_LEADER", "/dev/ttyACM2"),
+        }
+    )
+    follower_arms: dict[str, MotorsBusConfig] = field(
+        default_factory=lambda: {
+            "left": _so100_bus("LEFT_FOLLOWER", "/dev/ttyACM1"),
+            "right": _so100_bus("RIGHT_FOLLOWER", "/dev/ttyACM3"),
+        }
+    )
+    cameras: dict[str, CameraConfig] = field(default_factory=_so100_views)
+
+    def __post_init__(self):
+        super().__post_init__()
+        ports = []
+        expected = _so100_bus("LEFT_LEADER", "").motors
+        for group in (self.leader_arms, self.follower_arms):
+            if list(group) != ["left", "right"]:
+                raise ValueError("so100_jwj requires left then right in each arm group.")
+            for bus in group.values():
+                if bus.type != "feetech" or list(bus.motors) != list(expected) or any(
+                    tuple(bus.motors[k]) != tuple(expected[k]) for k in expected
+                ):
+                    raise ValueError("Expected six STS3215 motors per bus, in SO-100 joint order.")
+                ports.append(bus.port.strip())
+        if not all(ports) or len(set(ports)) != 4:
+            raise ValueError("Set four distinct SO100 leader/follower serial ports.")
+
+    def validate_cameras(self):
+        if self.mock:
+            return
+        serials = [cam.serial_number for cam in self.cameras.values() if isinstance(cam, IntelRealSenseCameraConfig)]
+        if not all(serials) or len(set(serials)) != len(serials):
+            raise ValueError("Set SO100_D435I_SERIAL and SO100_D455_SERIAL to distinct local camera serials.")

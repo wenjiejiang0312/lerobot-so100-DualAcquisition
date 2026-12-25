@@ -1,3 +1,4 @@
+# SO-100 dual acquisition extension: validate camera settings before recalibration; show local-only examples.
 """
 Utilities to control a robot.
 
@@ -43,7 +44,7 @@ python lerobot/scripts/control_robot.py \
     --control.single_task="Grasp a lego block and put it in the bin." \
     --control.repo_id=$USER/koch_test \
     --control.num_episodes=1 \
-    --control.push_to_hub=True
+    --control.push_to_hub=false
 ```
 
 - Visualize dataset:
@@ -116,7 +117,7 @@ python lerobot/scripts/control_robot.py \
     --control.warmup_time_s=2 \
     --control.episode_time_s=30 \
     --control.reset_time_s=10 \
-    --control.push_to_hub=true \
+    --control.push_to_hub=false \
     --control.policy.path=outputs/train/act_koch_pick_place_lego/checkpoints/080000/pretrained_model
 ```
 """
@@ -168,6 +169,8 @@ def calibrate(robot: Robot, cfg: CalibrateControlConfig):
             robot.home()
         return
 
+    if robot.robot_type == "so100_jwj":
+        robot.config.validate_cameras()
     arms = robot.available_arms if cfg.arms is None else cfg.arms
     unknown_arms = [arm_id for arm_id in arms if arm_id not in robot.available_arms]
     available_arms_str = " ".join(robot.available_arms)
