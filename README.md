@@ -1,377 +1,121 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="media/lerobot-logo-thumbnail.png">
-    <source media="(prefers-color-scheme: light)" srcset="media/lerobot-logo-thumbnail.png">
-    <img alt="LeRobot, Hugging Face Robotics Library" src="media/lerobot-logo-thumbnail.png" style="max-width: 100%;">
-  </picture>
-  <br/>
-  <br/>
-</p>
+# SO-100 双臂遥操作与双视角示教采集
 
-<div align="center">
+这个项目把两套 SO-100 主从机械臂接入同一个 LeRobot 控制循环。操作者分别移动左右主臂，对应的从臂跟随运动。每个时间步记录双臂目标位置、实际位置，以及 D435i 和 D455 两路 RGB 图像。数据按 LeRobot v2.1 格式保存，可用于 ACT、Diffusion Policy 等模仿学习实验。
 
-[![Tests](https://github.com/huggingface/lerobot/actions/workflows/nightly-tests.yml/badge.svg?branch=main)](https://github.com/huggingface/lerobot/actions/workflows/nightly-tests.yml?query=branch%3Amain)
-[![Coverage](https://codecov.io/gh/huggingface/lerobot/branch/main/graph/badge.svg?token=TODO)](https://codecov.io/gh/huggingface/lerobot)
-[![Python versions](https://img.shields.io/pypi/pyversions/lerobot)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/huggingface/lerobot/blob/main/LICENSE)
-[![Status](https://img.shields.io/pypi/status/lerobot)](https://pypi.org/project/lerobot/)
-[![Version](https://img.shields.io/pypi/v/lerobot)](https://pypi.org/project/lerobot/)
-[![Examples](https://img.shields.io/badge/Examples-green.svg)](https://github.com/huggingface/lerobot/tree/main/examples)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-v2.1%20adopted-ff69b4.svg)](https://github.com/huggingface/lerobot/blob/main/CODE_OF_CONDUCT.md)
-[![Discord](https://dcbadge.vercel.app/api/server/C5P34WJ68S?style=flat)](https://discord.gg/s3KuuzsPFb)
+**想看双臂扩展改了哪里？** [查看完整代码差异](https://github.com/wenjiejiang0312/lerobot-so100-DualAcquisition/commit/ed50cc776caf55f711915b1897ba9642233bd107) · [硬件配置](lerobot/common/robot_devices/robots/configs.py) · [控制与标定](lerobot/common/robot_devices/robots/manipulator.py) · [离线测试](tests/test_so100_jwj.py)
 
-</div>
+## 采集结果
 
-<h2 align="center">
-    <p><a href="https://github.com/huggingface/lerobot/blob/main/examples/10_use_so100.md">New robot in town: SO-100</a></p>
-</h2>
+本地留存的一批示教数据已逐回合检查。53 份 Parquet 的行数、索引、状态及动作维度与元数据相符。两路共 106 段视频已逐帧解码，每段帧数均与对应轨迹长度一致。
 
-<div align="center">
-    <img src="media/so100/leader_follower.webp?raw=true" alt="SO-100 leader and follower arms" title="SO-100 leader and follower arms" width="50%">
-    <p>We just added a new tutorial on how to build a more affordable robot, at the price of $110 per arm!</p>
-    <p>Teach it new skills by showing it a few moves with just a laptop.</p>
-    <p>Then watch your homemade robot act autonomously 🤯</p>
-    <p>Follow the link to the <a href="https://github.com/huggingface/lerobot/blob/main/examples/10_use_so100.md">full tutorial for SO-100</a>.</p>
-</div>
+| 项目 | 结果 |
+| --- | --- |
+| 设备 | 2 条主臂、2 条从臂，4 条独立 Feetech 总线，共 24 个 STS3215 舵机 |
+| 双臂轨迹 | 53 条，共 70,999 个时间步，每条 1,328–1,341 步 |
+| 视觉 | 2 路 RGB，640 × 480，30 FPS，H.264，合计 141,998 帧图像 |
+| 时长 | 按数据集标称 30 Hz 折算约 39.4 分钟，两个视角只计一次 |
+| 数据字段 | `observation.state` 和 `action` 各 12 维，均含两个夹爪 |
 
-<br/>
+30 Hz 是录制设置。相机采用异步读取，帧数一致无法证明硬件同步或给出实际控制延迟。以上统计只覆盖这批示教数据，不代表策略训练量或任务成功率。仓库不含原始录像、标定参数、训练权重或私人设备序列号。
 
-<h3 align="center">
-    <p>LeRobot: State-of-the-art AI for real-world robotics</p>
-</h3>
+## 我做了哪些扩展
 
----
+基于 [Hugging Face LeRobot 的 8861546 版本](https://github.com/huggingface/lerobot/tree/8861546ad8d4929f6ff7e12420c5722a666eab11)。上游已经有多臂控制循环，我的主要工作是把 SO-100 的四条总线、逐臂标定、双视角输入与数据记录接入这套机制。
 
+| 位置 | 具体改动 |
+| --- | --- |
+| [robots/configs.py](lerobot/common/robot_devices/robots/configs.py) | 新增 `so100_jwj`。将单组 `main` 扩展为 `left`、`right` 两组主从配对，配置四个串口、两路 RealSense 和独立标定目录。 |
+| [robots/manipulator.py](lerobot/common/robot_devices/robots/manipulator.py) | 让新类型进入 Feetech 力矩控制、SO-100 位置控制预设、手动标定三个分支。复用既有的 `teleop_step`、`capture_observation`、`send_action`。 |
+| [video_utils.py](lerobot/common/datasets/video_utils.py) | 将本分支默认视频编码器从 `libsvtav1` 改为 `libx264`，对应本地保存的 H.264 视频。此默认值影响其他机器人录制。 |
+| [control_configs.py](lerobot/common/robot_devices/control_configs.py) | 原实验关闭了自动上传。公开版将 `push_to_hub` 默认设为 `false`，保留显式启用上传的选项。 |
+| [tools](tools) | 提供相机枚举、双路预览和本地数据完整性检查，便于在接入机械臂前单独排查相机。 |
 
-🤗 LeRobot aims to provide models, datasets, and tools for real-world robotics in PyTorch. The goal is to lower the barrier to entry to robotics so that everyone can contribute and benefit from sharing datasets and pretrained models.
+**公开版整理**　为避免原实验中的同名类覆盖单臂配置，将双臂类改名为 `So100BimanualRobotConfig`，保留注册名 `so100_jwj`。补齐 [Python 工厂入口](lerobot/common/robot_devices/robots/utils.py)，恢复普通 `so100` 的上游默认值，移除固定相机编号，增加端口与序列号检查、离线测试。整理后的版本已进行软件测试，尚未在原平台重新联调。
 
-🤗 LeRobot contains state-of-the-art approaches that have been shown to transfer to the real-world with a focus on imitation learning and reinforcement learning.
+### 从四条臂到十二维动作
 
-🤗 LeRobot already provides a set of pretrained models, datasets with human collected demonstrations, and simulation environments to get started without assembling a robot. In the coming weeks, the plan is to add more and more support for real-world robotics on the most affordable and capable robots out there.
-
-🤗 LeRobot hosts pretrained models and datasets on this Hugging Face community page: [huggingface.co/lerobot](https://huggingface.co/lerobot)
-
-#### Examples of pretrained models on simulation environments
-
-<table>
-  <tr>
-    <td><img src="media/gym/aloha_act.gif" width="100%" alt="ACT policy on ALOHA env"/></td>
-    <td><img src="media/gym/simxarm_tdmpc.gif" width="100%" alt="TDMPC policy on SimXArm env"/></td>
-    <td><img src="media/gym/pusht_diffusion.gif" width="100%" alt="Diffusion policy on PushT env"/></td>
-  </tr>
-  <tr>
-    <td align="center">ACT policy on ALOHA env</td>
-    <td align="center">TDMPC policy on SimXArm env</td>
-    <td align="center">Diffusion policy on PushT env</td>
-  </tr>
-</table>
-
-### Acknowledgment
-
-- Thanks to Tony Zhao, Zipeng Fu and colleagues for open sourcing ACT policy, ALOHA environments and datasets. Ours are adapted from [ALOHA](https://tonyzhaozh.github.io/aloha) and [Mobile ALOHA](https://mobile-aloha.github.io).
-- Thanks to Cheng Chi, Zhenjia Xu and colleagues for open sourcing Diffusion policy, Pusht environment and datasets, as well as UMI datasets. Ours are adapted from [Diffusion Policy](https://diffusion-policy.cs.columbia.edu) and [UMI Gripper](https://umi-gripper.github.io).
-- Thanks to Nicklas Hansen, Yunhai Feng and colleagues for open sourcing TDMPC policy, Simxarm environments and datasets. Ours are adapted from [TDMPC](https://github.com/nicklashansen/tdmpc) and [FOWM](https://www.yunhaifeng.com/FOWM).
-- Thanks to Antonio Loquercio and Ashish Kumar for their early support.
-- Thanks to [Seungjae (Jay) Lee](https://sjlee.cc/), [Mahi Shafiullah](https://mahis.life/) and colleagues for open sourcing [VQ-BeT](https://sjlee.cc/vq-bet/) policy and helping us adapt the codebase to our repository. The policy is adapted from [VQ-BeT repo](https://github.com/jayLEE0301/vq_bet_official).
-
-
-## Installation
-
-Download our source code:
-```bash
-git clone https://github.com/huggingface/lerobot.git
-cd lerobot
+```text
+左主臂 ACM0 ── left  ──▶ 左从臂 ACM1 ──▶ 通道 0–5
+右主臂 ACM2 ── right ──▶ 右从臂 ACM3 ──▶ 通道 6–11
+D435i ──▶ observation.images.D435i    D455 ──▶ observation.images.D455
 ```
 
-Create a virtual environment with Python 3.10 and activate it, e.g. with [`miniconda`](https://docs.anaconda.com/free/miniconda/index.html):
-```bash
-conda create -y -n lerobot python=3.10
-conda activate lerobot
-```
+每条总线独立使用 ID 1–6，排列为 `shoulder_pan`、`shoulder_lift`、`elbow_flex`、`wrist_flex`、`wrist_roll`、`gripper`。每侧是 5 个关节加 1 个夹爪通道。更换接线时改端口，保持左右顺序和相机键名一致。
 
-Install 🤗 LeRobot:
-```bash
-pip install -e .
-```
+1. `teleop_step(record_data=True)` 按同名键匹配主从臂，先读取两侧主臂，再分别向从臂写入目标位置。
+2. `action` 保存从臂目标，`observation.state` 保存从臂实际反馈。两者都按先左后右拼接，不把主臂读数当作从臂实测值。
+3. 两台 RealSense 分别异步读取彩色帧，`use_depth=False`。策略执行时，`send_action` 按左右臂各 6 个通道拆分命令。
 
-> **NOTE:** Depending on your platform, If you encounter any build errors during this step
-you may need to install `cmake` and `build-essential` for building some of our dependencies.
-On linux: `sudo apt-get install cmake build-essential`
+## 运行与检查
 
-For simulations, 🤗 LeRobot comes with gymnasium environments that can be installed as extras:
-- [aloha](https://github.com/huggingface/gym-aloha)
-- [xarm](https://github.com/huggingface/gym-xarm)
-- [pusht](https://github.com/huggingface/gym-pusht)
-
-For instance, to install 🤗 LeRobot with aloha and pusht, use:
-```bash
-pip install -e ".[aloha, pusht]"
-```
-
-To use [Weights and Biases](https://docs.wandb.ai/quickstart) for experiment tracking, log in with
-```bash
-wandb login
-```
-
-(note: you will also need to enable WandB in the configuration. See below.)
-
-## Walkthrough
-
-```
-.
-├── examples             # contains demonstration examples, start here to learn about LeRobot
-|   └── advanced         # contains even more examples for those who have mastered the basics
-├── lerobot
-|   ├── configs          # contains config classes with all options that you can override in the command line
-|   ├── common           # contains classes and utilities
-|   |   ├── datasets       # various datasets of human demonstrations: aloha, pusht, xarm
-|   |   ├── envs           # various sim environments: aloha, pusht, xarm
-|   |   ├── policies       # various policies: act, diffusion, tdmpc
-|   |   ├── robot_devices  # various real devices: dynamixel motors, opencv cameras, koch robots
-|   |   └── utils          # various utilities
-|   └── scripts          # contains functions to execute via command line
-|       ├── eval.py                 # load policy and evaluate it on an environment
-|       ├── train.py                # train a policy via imitation learning and/or reinforcement learning
-|       ├── control_robot.py        # teleoperate a real robot, record data, run a policy
-|       ├── push_dataset_to_hub.py  # convert your dataset into LeRobot dataset format and upload it to the Hugging Face hub
-|       └── visualize_dataset.py    # load a dataset and render its demonstrations
-├── outputs               # contains results of scripts execution: logs, videos, model checkpoints
-└── tests                 # contains pytest utilities for continuous integration
-```
-
-### Visualize datasets
-
-Check out [example 1](./examples/1_load_lerobot_dataset.py) that illustrates how to use our dataset class which automatically downloads data from the Hugging Face hub.
-
-You can also locally visualize episodes from a dataset on the hub by executing our script from the command line:
-```bash
-python lerobot/scripts/visualize_dataset.py \
-    --repo-id lerobot/pusht \
-    --episode-index 0
-```
-
-or from a dataset in a local folder with the `root` option and the `--local-files-only` (in the following case the dataset will be searched for in `./my_local_data_dir/lerobot/pusht`)
-```bash
-python lerobot/scripts/visualize_dataset.py \
-    --repo-id lerobot/pusht \
-    --root ./my_local_data_dir \
-    --local-files-only 1 \
-    --episode-index 0
-```
-
-
-It will open `rerun.io` and display the camera streams, robot states and actions, like this:
-
-https://github-production-user-asset-6210df.s3.amazonaws.com/4681518/328035972-fd46b787-b532-47e2-bb6f-fd536a55a7ed.mov?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20240505%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20240505T172924Z&X-Amz-Expires=300&X-Amz-Signature=d680b26c532eeaf80740f08af3320d22ad0b8a4e4da1bcc4f33142c15b509eda&X-Amz-SignedHeaders=host&actor_id=24889239&key_id=0&repo_id=748713144
-
-
-Our script can also visualize datasets stored on a distant server. See `python lerobot/scripts/visualize_dataset.py --help` for more instructions.
-
-### The `LeRobotDataset` format
-
-A dataset in `LeRobotDataset` format is very simple to use. It can be loaded from a repository on the Hugging Face hub or a local folder simply with e.g. `dataset = LeRobotDataset("lerobot/aloha_static_coffee")` and can be indexed into like any Hugging Face and PyTorch dataset. For instance `dataset[0]` will retrieve a single temporal frame from the dataset containing observation(s) and an action as PyTorch tensors ready to be fed to a model.
-
-A specificity of `LeRobotDataset` is that, rather than retrieving a single frame by its index, we can retrieve several frames based on their temporal relationship with the indexed frame, by setting `delta_timestamps` to a list of relative times with respect to the indexed frame. For example, with `delta_timestamps = {"observation.image": [-1, -0.5, -0.2, 0]}`  one can retrieve, for a given index, 4 frames: 3 "previous" frames 1 second, 0.5 seconds, and 0.2 seconds before the indexed frame, and the indexed frame itself (corresponding to the 0 entry). See example [1_load_lerobot_dataset.py](examples/1_load_lerobot_dataset.py) for more details on `delta_timestamps`.
-
-Under the hood, the `LeRobotDataset` format makes use of several ways to serialize data which can be useful to understand if you plan to work more closely with this format. We tried to make a flexible yet simple dataset format that would cover most type of features and specificities present in reinforcement learning and robotics, in simulation and in real-world, with a focus on cameras and robot states but easily extended to other types of sensory inputs as long as they can be represented by a tensor.
-
-Here are the important details and internal structure organization of a typical `LeRobotDataset` instantiated with `dataset = LeRobotDataset("lerobot/aloha_static_coffee")`. The exact features will change from dataset to dataset but not the main aspects:
-
-```
-dataset attributes:
-  ├ hf_dataset: a Hugging Face dataset (backed by Arrow/parquet). Typical features example:
-  │  ├ observation.images.cam_high (VideoFrame):
-  │  │   VideoFrame = {'path': path to a mp4 video, 'timestamp' (float32): timestamp in the video}
-  │  ├ observation.state (list of float32): position of an arm joints (for instance)
-  │  ... (more observations)
-  │  ├ action (list of float32): goal position of an arm joints (for instance)
-  │  ├ episode_index (int64): index of the episode for this sample
-  │  ├ frame_index (int64): index of the frame for this sample in the episode ; starts at 0 for each episode
-  │  ├ timestamp (float32): timestamp in the episode
-  │  ├ next.done (bool): indicates the end of en episode ; True for the last frame in each episode
-  │  └ index (int64): general index in the whole dataset
-  ├ episode_data_index: contains 2 tensors with the start and end indices of each episode
-  │  ├ from (1D int64 tensor): first frame index for each episode — shape (num episodes,) starts with 0
-  │  └ to: (1D int64 tensor): last frame index for each episode — shape (num episodes,)
-  ├ stats: a dictionary of statistics (max, mean, min, std) for each feature in the dataset, for instance
-  │  ├ observation.images.cam_high: {'max': tensor with same number of dimensions (e.g. `(c, 1, 1)` for images, `(c,)` for states), etc.}
-  │  ...
-  ├ info: a dictionary of metadata on the dataset
-  │  ├ codebase_version (str): this is to keep track of the codebase version the dataset was created with
-  │  ├ fps (float): frame per second the dataset is recorded/synchronized to
-  │  ├ video (bool): indicates if frames are encoded in mp4 video files to save space or stored as png files
-  │  └ encoding (dict): if video, this documents the main options that were used with ffmpeg to encode the videos
-  ├ videos_dir (Path): where the mp4 videos or png images are stored/accessed
-  └ camera_keys (list of string): the keys to access camera features in the item returned by the dataset (e.g. `["observation.images.cam_high", ...]`)
-```
-
-A `LeRobotDataset` is serialised using several widespread file formats for each of its parts, namely:
-- hf_dataset stored using Hugging Face datasets library serialization to parquet
-- videos are stored in mp4 format to save space
-- metadata are stored in plain json/jsonl files
-
-Dataset can be uploaded/downloaded from the HuggingFace hub seamlessly. To work on a local dataset, you can specify its location with the `root` argument if it's not in the default `~/.cache/huggingface/lerobot` location.
-
-### Evaluate a pretrained policy
-
-Check out [example 2](./examples/2_evaluate_pretrained_policy.py) that illustrates how to download a pretrained policy from Hugging Face hub, and run an evaluation on its corresponding environment.
-
-We also provide a more capable script to parallelize the evaluation over multiple environments during the same rollout. Here is an example with a pretrained model hosted on [lerobot/diffusion_pusht](https://huggingface.co/lerobot/diffusion_pusht):
-```bash
-python lerobot/scripts/eval.py \
-    --policy.path=lerobot/diffusion_pusht \
-    --env.type=pusht \
-    --eval.batch_size=10 \
-    --eval.n_episodes=10 \
-    --use_amp=false \
-    --device=cuda
-```
-
-Note: After training your own policy, you can re-evaluate the checkpoints with:
+以下示例使用 Linux、Python 3.11 和这个仓库的旧版接口。建议使用独立虚拟环境，避免和新版 LeRobot 混装。
 
 ```bash
-python lerobot/scripts/eval.py --policy.path={OUTPUT_DIR}/checkpoints/last/pretrained_model
+git clone https://github.com/wenjiejiang0312/lerobot-so100-DualAcquisition.git
+cd lerobot-so100-DualAcquisition
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[feetech,intelrealsense]' 'draccus==0.10.0' 'datasets>=2.19,<4' 'huggingface-hub>=0.27.1,<1'
+python -m unittest tests.test_so100_jwj -v
+ffmpeg -hide_banner -encoders | grep libx264
 ```
 
-See `python lerobot/scripts/eval.py --help` for more instructions.
+离线测试不连接设备，验证命令行注册、单双臂配置隔离、左右配对、观测与动作顺序，以及策略动作拆分。录制还需要系统中可用的 FFmpeg 和 `libx264` 编码器。
 
-### Train your own policy
+### 1. 单独检查相机和串口
 
-Check out [example 3](./examples/3_train_policy.py) that illustrate how to train a model using our core library in python, and [example 4](./examples/4_train_policy_with_script.md) that shows how to use our training script from command line.
-
-To use wandb for logging training and evaluation curves, make sure you've run `wandb login` as a one-time setup step. Then, when running the training command above, enable WandB in the configuration by adding `--wandb.enable=true`.
-
-A link to the wandb logs for the run will also show up in yellow in your terminal. Here is an example of what they look like in your browser. Please also check [here](./examples/4_train_policy_with_script.md#typical-logs-and-metrics) for the explanation of some commonly used metrics in logs.
-
-![](media/wandb.png)
-
-Note: For efficiency, during training every checkpoint is evaluated on a low number of episodes. You may use `--eval.n_episodes=500` to evaluate on more episodes than the default. Or, after training, you may want to re-evaluate your best checkpoints on more episodes or change the evaluation settings. See `python lerobot/scripts/eval.py --help` for more instructions.
-
-#### Reproduce state-of-the-art (SOTA)
-
-We provide some pretrained policies on our [hub page](https://huggingface.co/lerobot) that can achieve state-of-the-art performances.
-You can reproduce their training by loading the config from their run. Simply running:
 ```bash
-python lerobot/scripts/train.py --config_path=lerobot/diffusion_pusht
+python tools/list_realsense.py
+read -rp "D435i serial: " SO100_D435I_SERIAL
+read -rp "D455 serial: " SO100_D455_SERIAL
+export SO100_D435I_SERIAL SO100_D455_SERIAL
+python tools/preview_realsense.py
 ```
-reproduces SOTA results for Diffusion Policy on the PushT task.
 
-## Contribute
+确认两个画面分别对应预期视角，按 `q` 退出预览以释放相机。下面是原平台的串口映射。请先核对本机设备，必要时用稳定的 `/dev/serial/by-id/` 路径替换。
 
-If you would like to contribute to 🤗 LeRobot, please check out our [contribution guide](https://github.com/huggingface/lerobot/blob/main/CONTRIBUTING.md).
-
-<!-- ### Add a new dataset
-
-To add a dataset to the hub, you need to login using a write-access token, which can be generated from the [Hugging Face settings](https://huggingface.co/settings/tokens):
 ```bash
-huggingface-cli login --token ${HUGGINGFACE_TOKEN} --add-to-git-credential
+export SO100_LEFT_LEADER=/dev/ttyACM0
+export SO100_LEFT_FOLLOWER=/dev/ttyACM1
+export SO100_RIGHT_LEADER=/dev/ttyACM2
+export SO100_RIGHT_FOLLOWER=/dev/ttyACM3
 ```
 
-Then point to your raw dataset folder (e.g. `data/aloha_static_pingpong_test_raw`), and push your dataset to the hub with:
+### 2. 标定、遥操作与录制
+
+先确认四条臂的身份、舵机 ID 和活动空间，再连接真机。首次连接会提示手动标定。每条臂的标定独立保存在 `.cache/calibration/so100_jwj/` 下，对应 `left_leader.json`、`left_follower.json`、`right_leader.json`、`right_follower.json`。显式执行 `--control.type=calibrate` 会删除所选旧标定再重做，已有标定请先备份。
+
 ```bash
-python lerobot/scripts/push_dataset_to_hub.py \
---raw-dir data/aloha_static_pingpong_test_raw \
---out-dir data \
---repo-id lerobot/aloha_static_pingpong_test \
---raw-format aloha_hdf5
+python -m lerobot.scripts.control_robot --robot.type=so100_jwj \
+  --control.type=teleoperate --control.fps=30 --control.teleop_time_s=15
 ```
 
-See `python lerobot/scripts/push_dataset_to_hub.py --help` for more instructions.
+先用短回合验证数据格式。把任务描述改成自己的实际任务，使用新的空路径，避免覆盖已有数据。
 
-If your dataset format is not supported, implement your own in `lerobot/common/datasets/push_dataset_to_hub/${raw_format}_format.py` by copying examples like [pusht_zarr](https://github.com/huggingface/lerobot/blob/main/lerobot/common/datasets/push_dataset_to_hub/pusht_zarr_format.py), [umi_zarr](https://github.com/huggingface/lerobot/blob/main/lerobot/common/datasets/push_dataset_to_hub/umi_zarr_format.py), [aloha_hdf5](https://github.com/huggingface/lerobot/blob/main/lerobot/common/datasets/push_dataset_to_hub/aloha_hdf5_format.py), or [xarm_pkl](https://github.com/huggingface/lerobot/blob/main/lerobot/common/datasets/push_dataset_to_hub/xarm_pkl_format.py). -->
-
-
-### Add a pretrained policy
-
-Once you have trained a policy you may upload it to the Hugging Face hub using a hub id that looks like `${hf_user}/${repo_name}` (e.g. [lerobot/diffusion_pusht](https://huggingface.co/lerobot/diffusion_pusht)).
-
-You first need to find the checkpoint folder located inside your experiment directory (e.g. `outputs/train/2024-05-05/20-21-12_aloha_act_default/checkpoints/002500`). Within that there is a `pretrained_model` directory which should contain:
-- `config.json`: A serialized version of the policy configuration (following the policy's dataclass config).
-- `model.safetensors`: A set of `torch.nn.Module` parameters, saved in [Hugging Face Safetensors](https://huggingface.co/docs/safetensors/index) format.
-- `train_config.json`: A consolidated configuration containing all parameter userd for training. The policy configuration should match `config.json` exactly. Thisis useful for anyone who wants to evaluate your policy or for reproducibility.
-
-To upload these to the hub, run the following:
 ```bash
-huggingface-cli upload ${hf_user}/${repo_name} path/to/pretrained_model
+python -m lerobot.scripts.control_robot --robot.type=so100_jwj \
+  --control.type=record --control.repo_id=local/dual_demo \
+  --control.root=outputs/dual_demo --control.single_task="Move the block into the tray" \
+  --control.fps=30 --control.num_episodes=1 --control.episode_time_s=15 \
+  --control.play_sounds=false --control.push_to_hub=false
+
+python tools/check_so100_dataset.py outputs/dual_demo --decode
 ```
 
-See [eval.py](https://github.com/huggingface/lerobot/blob/main/lerobot/scripts/eval.py) for an example of how other people may use your policy.
+检查脚本读取本地 v2.1 数据，核对 12 维字段名、数值有效性、帧索引、回合长度、编码及两个视角的帧数。去掉 `--decode` 可仅核对视频容器记录的帧数。它无法判断物体操作是否成功。
 
+### 3. 接入模仿学习
 
-### Improve your code with profiling
+使用 [上游训练入口](lerobot/scripts/train.py) 读取自己的数据。下例仅做小规模训练流程检查，运行前应先采集足够多且足够长的轨迹。示例步数与批量不代表当年的实验配置。
 
-An example of a code snippet to profile the evaluation of a policy:
-```python
-from torch.profiler import profile, record_function, ProfilerActivity
-
-def trace_handler(prof):
-    prof.export_chrome_trace(f"tmp/trace_schedule_{prof.step_num}.json")
-
-with profile(
-    activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
-    schedule=torch.profiler.schedule(
-        wait=2,
-        warmup=2,
-        active=3,
-    ),
-    on_trace_ready=trace_handler
-) as prof:
-    with record_function("eval_policy"):
-        for i in range(num_episodes):
-            prof.step()
-            # insert code to profile, potentially whole body of eval_policy function
+```bash
+python -m lerobot.scripts.train --dataset.repo_id=local/dual_demo \
+  --dataset.root=outputs/dual_demo --policy.type=act \
+  --output_dir=outputs/train/dual_act --batch_size=2 --steps=100 --wandb.enable=false
 ```
 
-## Citation
+切换 Diffusion Policy 时将 `--policy.type` 改为 `diffusion`，同时更换输出目录。核对图像裁剪区域能否覆盖左右操作空间。部署前检查模型与数据集的动作维度、归一化统计、左右顺序和相机键名是否一致。
 
-If you want, you can cite this work with:
-```bibtex
-@misc{cadene2024lerobot,
-    author = {Cadene, Remi and Alibert, Simon and Soare, Alexander and Gallouedec, Quentin and Zouitine, Adil and Wolf, Thomas},
-    title = {LeRobot: State-of-the-art Machine Learning for Real-World Robotics in Pytorch},
-    howpublished = "\url{https://github.com/huggingface/lerobot}",
-    year = {2024}
-}
-```
+## 来源与许可
 
-Additionally, if you are using any of the particular policy architecture, pretrained models, or datasets, it is recommended to cite the original authors of the work as they appear below:
-
-- [Diffusion Policy](https://diffusion-policy.cs.columbia.edu)
-```bibtex
-@article{chi2024diffusionpolicy,
-	author = {Cheng Chi and Zhenjia Xu and Siyuan Feng and Eric Cousineau and Yilun Du and Benjamin Burchfiel and Russ Tedrake and Shuran Song},
-	title ={Diffusion Policy: Visuomotor Policy Learning via Action Diffusion},
-	journal = {The International Journal of Robotics Research},
-	year = {2024},
-}
-```
-- [ACT or ALOHA](https://tonyzhaozh.github.io/aloha)
-```bibtex
-@article{zhao2023learning,
-  title={Learning fine-grained bimanual manipulation with low-cost hardware},
-  author={Zhao, Tony Z and Kumar, Vikash and Levine, Sergey and Finn, Chelsea},
-  journal={arXiv preprint arXiv:2304.13705},
-  year={2023}
-}
-```
-
-- [TDMPC](https://www.nicklashansen.com/td-mpc/)
-
-```bibtex
-@inproceedings{Hansen2022tdmpc,
-	title={Temporal Difference Learning for Model Predictive Control},
-	author={Nicklas Hansen and Xiaolong Wang and Hao Su},
-	booktitle={ICML},
-	year={2022}
-}
-```
-
-- [VQ-BeT](https://sjlee.cc/vq-bet/)
-```bibtex
-@article{lee2024behavior,
-  title={Behavior generation with latent actions},
-  author={Lee, Seungjae and Wang, Yibin and Etukuru, Haritheja and Kim, H Jin and Shafiullah, Nur Muhammad Mahi and Pinto, Lerrel},
-  journal={arXiv preprint arXiv:2403.03181},
-  year={2024}
-}
-```
+本仓库为基于旧版 LeRobot 的独立工程快照，保留核心 Python 包、构建配置、测试用模拟设备和 [原许可证](LICENSE)。原版文档、示例及完整测试资源见 [上游 README](https://github.com/huggingface/lerobot/blob/8861546ad8d4929f6ff7e12420c5722a666eab11/README.md)。本项目没有修改 ACT 或 Diffusion Policy 的模型结构。
